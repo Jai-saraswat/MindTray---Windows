@@ -1,0 +1,58 @@
+# Rust build output
+target/
+*.pdb
+
+# Python bytecode and tooling caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+.coverage.*
+htmlcov/
+
+# Python virtual environments
+.venv/
+venv/
+.conda/
+
+# Python packaging output
+*.egg-info/
+.eggs/
+dist/
+/build/lib/
+/build/bdist.*/
+
+# PyCharm / JetBrains
+.idea/
+*.iml
+
+# React / Vite
+node_modules/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local app data and runtime logs
+# Keep development databases and personal exports under .mindtray/.
+.mindtray/
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-wal
+*.db-shm
+*.log
+
+# OS-generated files
+Thumbs.db
+Desktop.ini
+.DS_Store
