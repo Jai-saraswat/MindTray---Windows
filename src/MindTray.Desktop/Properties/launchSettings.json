@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "MindTray.Desktop (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "MindTray.Desktop (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

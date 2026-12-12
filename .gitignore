@@ -2,6 +2,24 @@
 target/
 *.pdb
 
+# WinUI / .NET generated output and local settings
+/src/MindTray.Desktop/bin/
+/src/MindTray.Desktop/obj/
+/src/MindTray.Desktop/AppPackages/
+/src/MindTray.Desktop/BundleArtifacts/
+.vs/
+*.csproj.user
+*.pubxml.user
+*.suo
+*.binlog
+
+# Local signing certificates
+*.pfx
+*.p12
+
+# Backup from moving the WinUI project into src
+/MindTray.Desktop.starter-backup/
+
 # Python bytecode and tooling caches
 __pycache__/
 *.py[cod]
@@ -42,7 +60,6 @@ coverage/
 !.env.*.example
 
 # Local app data and runtime logs
-# Keep development databases and personal exports under .mindtray/.
 .mindtray/
 *.sqlite-wal
 *.sqlite-shm
