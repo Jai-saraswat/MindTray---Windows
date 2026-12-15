@@ -4,13 +4,17 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="MindTray">
 
-    <Grid x:Name="Root" Padding="20" RowSpacing="16" ColumnSpacing="16">
+    <Grid x:Name="Root"
+          Padding="24"
+          RowSpacing="18"
+          ColumnSpacing="18"
+          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="250"/>
+            <ColumnDefinition Width="270"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -18,7 +22,12 @@
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Border Width="4" Height="20" CornerRadius="2"
                         Background="{ThemeResource AccentFillColorDefaultBrush}"/>
-                <TextBlock Text="MindTray" FontSize="22" FontWeight="SemiBold"/>
+                <StackPanel Spacing="1" VerticalAlignment="Center">
+                    <TextBlock Text="MindTray" FontSize="22" FontWeight="SemiBold"/>
+                    <TextBlock Text="A quiet place for your thoughts"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
             </StackPanel>
 
             <ComboBox x:Name="ThemePicker"
@@ -33,13 +42,16 @@
         </Grid>
 
         <Border Grid.Row="1"
-                Padding="12"
+                Padding="16"
                 CornerRadius="12"
                 BorderThickness="1"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-            <Grid RowSpacing="10">
+            <Grid RowSpacing="12">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
@@ -54,8 +66,31 @@
                             Click="NewThought_Click"/>
                 </Grid>
 
+                <Button Grid.Row="1"
+                        Content="Capture screen"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Click="ScreenSnip_Click"/>
+
+                <TextBlock x:Name="CaptureStatus"
+                           Grid.Row="2"
+                           Margin="4,0"
+                           Text="Preparing screen capture shortcut…"
+                           AutomationProperties.LiveSetting="Polite"
+                           FontSize="12"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap"/>
+
+                <TextBlock x:Name="TrayStatus"
+                           Grid.Row="3"
+                           Margin="4,0"
+                           Text="Preparing system tray…"
+                           FontSize="12"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap"/>
+
                 <ListView x:Name="ThoughtList"
-                          Grid.Row="1"
+                          Grid.Row="4"
                           SelectionMode="Single"
                           AutomationProperties.Name="Saved thoughts"
                           SelectionChanged="ThoughtList_SelectionChanged">
@@ -69,6 +104,11 @@
                     <ListView.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Spacing="5" Padding="0,8">
+                                <Image Source="{Binding ImagePreview}"
+                                       Visibility="{Binding ImageVisibility}"
+                                       Height="100"
+                                       Stretch="UniformToFill"
+                                       AutomationProperties.Name="{Binding Text}"/>
                                 <TextBlock Text="{Binding Text}"
                                            FontWeight="SemiBold"
                                            TextWrapping="Wrap"
@@ -86,7 +126,7 @@
                 </ListView>
 
                 <TextBlock x:Name="EmptyThoughts"
-                           Grid.Row="1"
+                           Grid.Row="4"
                            Margin="8"
                            Text="Your saved thoughts will appear here."
                            TextWrapping="Wrap"
@@ -97,16 +137,20 @@
 
         <Border Grid.Row="1"
                 Grid.Column="1"
-                Padding="18"
+                Padding="24"
                 CornerRadius="12"
                 BorderThickness="1"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
 
             <Grid>
-                <StackPanel x:Name="NewThoughtView" Spacing="12">
+                <StackPanel x:Name="NewThoughtView" Spacing="14">
+                    <TextBlock Text="NEW THOUGHT"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                     <TextBlock Text="What’s on your mind?"
-                               FontSize="24"
+                               FontSize="28"
                                FontWeight="SemiBold"
                                TextWrapping="Wrap"/>
 
@@ -115,8 +159,8 @@
                              PlaceholderText="Write a thought to come back to…"
                              AcceptsReturn="True"
                              TextWrapping="Wrap"
-                             MinHeight="100"
-                             MaxHeight="200"
+                             MinHeight="140"
+                             MaxHeight="240"
                              MaxLength="4000"
                              TextChanged="ThoughtBox_TextChanged"
                              PreviewKeyDown="Composer_PreviewKeyDown"/>
@@ -127,40 +171,18 @@
                             IsEnabled="False"
                             Click="SaveThought_Click"/>
 
-                    <TextBlock x:Name="CaptureStatus"
-                               Text="Ctrl+Enter to save"
-                               AutomationProperties.LiveSetting="Polite"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               TextWrapping="Wrap"/>
+                    <TextBlock Text="Ctrl+Enter to save"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
 
                 <Grid x:Name="ThreadView" Visibility="Collapsed" RowSpacing="12">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <Border Padding="12"
-                            CornerRadius="8"
-                            Background="{ThemeResource ControlFillColorSecondaryBrush}">
-                        <ScrollViewer MaxHeight="110"
-                                      VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="Original thought"
-                                           FontSize="12"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock x:Name="SelectedThoughtText"
-                                           TextWrapping="Wrap"
-                                           IsTextSelectionEnabled="True"
-                                           FontSize="16"
-                                           FontWeight="SemiBold"/>
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Border>
-
                     <ListView x:Name="MessageList"
-                              Grid.Row="1"
+                              Grid.Row="0"
                               SelectionMode="None"
                               AutomationProperties.Name="Reflection conversation">
                         <ListView.ItemContainerStyle>
@@ -172,8 +194,10 @@
 
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Border Margin="0,0,0,8"
+                                <Border Margin="4,0,4,8"
                                         Padding="12"
+                                        MaxWidth="620"
+                                        HorizontalAlignment="{Binding MessageAlignment}"
                                         CornerRadius="8"
                                         BorderThickness="1"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -183,6 +207,12 @@
                                                    FontSize="12"
                                                    FontWeight="SemiBold"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <Image Source="{Binding Image}"
+                                               Visibility="{Binding ImageVisibility}"
+                                               MaxHeight="320"
+                                               MaxWidth="580"
+                                               Stretch="Uniform"
+                                               AutomationProperties.Name="{Binding Text}"/>
                                         <TextBlock Text="{Binding Text}"
                                                    TextWrapping="Wrap"
                                                    IsTextSelectionEnabled="True"/>
@@ -193,21 +223,23 @@
                     </ListView>
 
                     <StackPanel x:Name="EmptyThread"
-                                Grid.Row="1"
+                                Grid.Row="0"
                                 Spacing="8"
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
                                 MaxWidth="280">
-                        <TextBlock Text="Ready to think this through?"
+                        <TextBlock x:Name="EmptyThreadPrompt"
+                                   Text="Ready to think this through?"
                                    FontWeight="SemiBold"
                                    TextAlignment="Center"
                                    TextWrapping="Wrap"/>
-                        <Button Content="Start reflection"
+                        <Button x:Name="StartReflectionButton"
+                                Content="Start reflection"
                                 HorizontalAlignment="Center"
                                 Click="StartReflection_Click"/>
                     </StackPanel>
 
-                    <StackPanel Grid.Row="2" Spacing="8">
+                    <StackPanel Grid.Row="1" Spacing="8">
                         <TextBox x:Name="ReplyBox"
                                  AutomationProperties.Name="Reply to this thought"
                                  PlaceholderText="Write a reply…"

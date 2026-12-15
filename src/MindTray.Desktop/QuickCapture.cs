@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI.ViewManagement;
@@ -26,7 +28,7 @@ public sealed partial class MainWindow
 
     private void OpenQuickCapture()
     {
-        quickCapture ??= new QuickCaptureWindow(SaveQuickIdea);
+        quickCapture ??= new QuickCaptureWindow(SaveQuickIdea, SaveSnipThought);
 
         quickCapture.ShowNearTray(
             WinRT.Interop.WindowNative.GetWindowHandle(this),
@@ -87,23 +89,32 @@ public sealed partial class MainWindow
 internal sealed class QuickCaptureWindow : Window
 {
     private readonly Action<string> save;
+    private readonly Action<string, string> saveSnip;
     private readonly Grid root;
     private readonly Grid composer;
     private readonly FrameworkElement confirmation;
+    private readonly TextBlock header;
     private readonly TextBlock savedLabel;
+    private readonly Image snipPreview;
     private readonly TextBox input;
     private readonly TextBlock status;
     private readonly Button saveButton;
+    private readonly Button imageOnlyButton;
     private readonly DispatcherTimer confirmationTimer;
     private readonly UISettings uiSettings = new();
 
     private bool opened;
     private bool showingConfirmation;
+    private string? snipImagePath;
+    private string pendingQuickDraft = string.Empty;
+    private TaskCompletionSource<bool>? snipCompletion;
     private Storyboard? motion;
 
-    internal QuickCaptureWindow(Action<string> save)
+    internal QuickCaptureWindow(
+        Action<string> save, Action<string, string> saveSnip)
     {
         this.save = save;
+        this.saveSnip = saveSnip;
         Title = "Add an idea";
         AppWindow.IsShownInSwitchers = false;
 
@@ -123,10 +134,13 @@ internal sealed class QuickCaptureWindow : Window
         root = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load(Layout);
         composer = (Grid)root.FindName("Composer");
         confirmation = (FrameworkElement)root.FindName("Confirmation");
+        header = (TextBlock)root.FindName("Header");
         savedLabel = (TextBlock)root.FindName("SavedLabel");
+        snipPreview = (Image)root.FindName("SnipPreview");
         input = (TextBox)root.FindName("IdeaInput");
         status = (TextBlock)root.FindName("Status");
         saveButton = (Button)root.FindName("SaveButton");
+        imageOnlyButton = (Button)root.FindName("ImageOnlyButton");
         var closeButton = (Button)root.FindName("CloseButton");
 
         confirmationTimer = new DispatcherTimer
@@ -138,10 +152,12 @@ internal sealed class QuickCaptureWindow : Window
         root.PreviewKeyDown += OnKeyDown;
         closeButton.Click += (_, _) => Hide();
         saveButton.Click += (_, _) => Save();
+        imageOnlyButton.Click += (_, _) => CompleteSnip(string.Empty);
 
         input.TextChanged += (_, _) =>
         {
-            saveButton.IsEnabled = !string.IsNullOrWhiteSpace(input.Text);
+            saveButton.IsEnabled = snipImagePath is not null ||
+                                   !string.IsNullOrWhiteSpace(input.Text);
             status.Text = string.Empty;
         };
 
@@ -156,16 +172,40 @@ internal sealed class QuickCaptureWindow : Window
 
     internal void ShowNearTray(nint owner, ElementTheme theme)
     {
+        if (opened)
+        {
+            Activate();
+            return;
+        }
+
         confirmationTimer.Stop();
         showingConfirmation = false;
+        snipImagePath = null;
 
         root.RequestedTheme = theme;
+        root.Opacity = 1;
+        root.RenderTransform = null;
+        composer.RenderTransform = null;
+        composer.Opacity = 1;
+        header.Text = "New idea";
+        input.PlaceholderText = "Write it down…";
+        if (pendingQuickDraft.Length > 0)
+        {
+            input.Text = pendingQuickDraft;
+            pendingQuickDraft = string.Empty;
+        }
         composer.Visibility = Visibility.Visible;
         confirmation.Visibility = Visibility.Collapsed;
+        snipPreview.Source = null;
+        snipPreview.Visibility = Visibility.Collapsed;
+        imageOnlyButton.Visibility = Visibility.Collapsed;
+        imageOnlyButton.IsEnabled = true;
+        saveButton.Content = "Save";
+        input.IsEnabled = true;
         savedLabel.Text = string.Empty;
         status.Text = string.Empty;
 
-        PositionNearTray(owner);
+        PositionNearTray(owner, 400, 136);
 
         AppWindow.Show();
         Activate();
@@ -178,6 +218,66 @@ internal sealed class QuickCaptureWindow : Window
             if (opened && !showingConfirmation)
                 input.Focus(FocusState.Programmatic);
         });
+    }
+
+    internal Task ShowSnipNearTray(
+        nint owner, ElementTheme theme, string imagePath)
+    {
+        if (opened && snipImagePath is not null && snipCompletion is not null)
+        {
+            Activate();
+            return snipCompletion.Task;
+        }
+
+        if (opened)
+        {
+            pendingQuickDraft = input.Text;
+            HideWindow();
+        }
+
+        confirmationTimer.Stop();
+        showingConfirmation = false;
+        snipImagePath = imagePath;
+        snipCompletion = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        root.RequestedTheme = theme;
+        root.Opacity = 1;
+        root.RenderTransform = null;
+        header.Text = "New screen thought";
+        composer.Visibility = Visibility.Visible;
+        confirmation.Visibility = Visibility.Collapsed;
+        snipPreview.Source = new BitmapImage
+        {
+            DecodePixelWidth = 720,
+            UriSource = new Uri(imagePath, UriKind.Absolute)
+        };
+        snipPreview.Visibility = Visibility.Visible;
+        imageOnlyButton.Visibility = Visibility.Visible;
+        imageOnlyButton.IsEnabled = true;
+        saveButton.Content = "Save thought";
+        saveButton.IsEnabled = true;
+        input.Text = string.Empty;
+        input.PlaceholderText = "Add a note (optional)…";
+        input.IsEnabled = true;
+        savedLabel.Text = string.Empty;
+        status.Text = string.Empty;
+
+        PositionNearTray(owner, 440, 420);
+
+        AppWindow.Show();
+        Activate();
+        opened = true;
+
+        AnimateIn(root);
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (opened && !showingConfirmation)
+                input.Focus(FocusState.Programmatic);
+        });
+
+        return snipCompletion.Task;
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs args)
@@ -203,6 +303,12 @@ internal sealed class QuickCaptureWindow : Window
             return;
 
         var text = input.Text.Trim();
+        if (snipImagePath is not null)
+        {
+            CompleteSnip(text);
+            return;
+        }
+
         if (text.Length == 0)
             return;
 
@@ -232,10 +338,51 @@ internal sealed class QuickCaptureWindow : Window
         if (!opened)
             return;
 
+        if (snipImagePath is not null && !showingConfirmation)
+        {
+            CompleteSnip(string.Empty);
+            return;
+        }
+
+        HideWindow();
+    }
+
+    private void CompleteSnip(string note)
+    {
+        if (showingConfirmation || snipImagePath is null)
+            return;
+
+        try
+        {
+            saveSnip(snipImagePath, note);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "Couldn’t save this thought. Try again.";
+            return;
+        }
+
+        showingConfirmation = true;
+        input.IsEnabled = false;
+        saveButton.IsEnabled = false;
+        imageOnlyButton.IsEnabled = false;
+        AnimateOut();
+    }
+
+    private void HideWindow()
+    {
+        if (!opened)
+            return;
+
         opened = false;
         confirmationTimer.Stop();
         motion?.Stop();
         AppWindow.Hide();
+
+        var completion = snipCompletion;
+        snipCompletion = null;
+        snipImagePath = null;
+        completion?.TrySetResult(true);
     }
 
     private void AnimateIn(UIElement element)
@@ -277,7 +424,49 @@ internal sealed class QuickCaptureWindow : Window
         motion.Begin();
     }
 
-    private void PositionNearTray(nint owner)
+    private void AnimateOut()
+    {
+        motion?.Stop();
+
+        if (!uiSettings.AnimationsEnabled)
+        {
+            HideWindow();
+            return;
+        }
+
+        var transform = root.RenderTransform as TranslateTransform
+            ?? new TranslateTransform();
+        root.RenderTransform = transform;
+
+        var duration = new Duration(TimeSpan.FromMilliseconds(180));
+        var fade = new DoubleAnimation
+        {
+            From = 1,
+            To = 0.4,
+            Duration = duration
+        };
+        var slide = new DoubleAnimation
+        {
+            From = 0,
+            To = 8,
+            Duration = duration,
+            EnableDependentAnimation = true,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+        };
+
+        Storyboard.SetTarget(fade, root);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        Storyboard.SetTarget(slide, transform);
+        Storyboard.SetTargetProperty(slide, "Y");
+
+        motion = new Storyboard();
+        motion.Children.Add(fade);
+        motion.Children.Add(slide);
+        motion.Completed += (_, _) => HideWindow();
+        motion.Begin();
+    }
+
+    private void PositionNearTray(nint owner, int baseWidth, int baseHeight)
     {
         var identifier = new IconIdentifier
         {
@@ -304,8 +493,8 @@ internal sealed class QuickCaptureWindow : Window
             ? dpi / 96.0
             : 1.0;
 
-        var width = Math.Min((int)Math.Round(400 * scale), work.Width);
-        var height = Math.Min((int)Math.Round(136 * scale), work.Height);
+        var width = Math.Min((int)Math.Round(baseWidth * scale), work.Width);
+        var height = Math.Min((int)Math.Round(baseHeight * scale), work.Height);
         var gap = (int)Math.Round(16 * scale);
 
         var x = Math.Clamp(
@@ -324,11 +513,13 @@ internal sealed class QuickCaptureWindow : Window
               Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
             <Grid>
-                <TextBlock Text="New idea"
+                <TextBlock x:Name="Header"
+                           Text="New idea"
                            FontSize="16"
                            FontWeight="SemiBold"
                            VerticalAlignment="Center"/>
@@ -344,7 +535,15 @@ internal sealed class QuickCaptureWindow : Window
                         FontSize="18"/>
             </Grid>
 
-            <Grid x:Name="Composer" Grid.Row="1" RowSpacing="4" ColumnSpacing="8">
+            <Image x:Name="SnipPreview"
+                   Grid.Row="1"
+                   Visibility="Collapsed"
+                   Height="210"
+                   MaxWidth="720"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"/>
+
+            <Grid x:Name="Composer" Grid.Row="2" RowSpacing="4" ColumnSpacing="8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -359,26 +558,38 @@ internal sealed class QuickCaptureWindow : Window
                          PlaceholderText="Write it down…"
                          MaxLength="4000"
                          MinHeight="36"
+                         MaxHeight="90"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
                          CornerRadius="8"/>
 
                 <Button x:Name="SaveButton"
-                            Grid.Column="1"
-                            Content="Save"
-                            IsEnabled="False"
-                            VerticalAlignment="Stretch"
-                            CornerRadius="8"
-                            Style="{StaticResource AccentButtonStyle}"/>
+                        Grid.Column="1"
+                        Content="Save"
+                        IsEnabled="False"
+                        VerticalAlignment="Stretch"
+                        CornerRadius="8"
+                        Style="{StaticResource AccentButtonStyle}"/>
 
                 <TextBlock x:Name="Status"
                            Grid.Row="1"
-                           Grid.ColumnSpan="2"
+                           Grid.Column="0"
                            AutomationProperties.LiveSetting="Polite"
                            FontSize="12"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                <Button x:Name="ImageOnlyButton"
+                        Grid.Row="1"
+                        Grid.Column="1"
+                        Content="Save image only"
+                        Visibility="Collapsed"
+                        MinHeight="28"
+                        CornerRadius="8"
+                        Style="{StaticResource SubtleButtonStyle}"/>
             </Grid>
 
             <StackPanel x:Name="Confirmation"
-                        Grid.Row="1"
+                        Grid.Row="2"
                         Orientation="Horizontal"
                         Spacing="12"
                         VerticalAlignment="Center"

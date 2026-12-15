@@ -1,11 +1,15 @@
 using System;
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Threading.Tasks;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI.Core;
@@ -18,6 +22,7 @@ public sealed partial class MainWindow : Window
 
     private ThoughtThread? activeThread;
     private TrayIcon? tray;
+    private ScreenSnip? screenSnip;
     private bool trayReady;
     private bool quitting;
 
@@ -46,11 +51,19 @@ public sealed partial class MainWindow : Window
             index => ThemePicker.SelectedIndex = index);
 
         trayReady = tray.Register();
-        if (trayReady)
-            return;
+        TrayStatus.Text = trayReady
+            ? "Tray ready · click the icon for quick capture"
+            : "Tray unavailable · MindTray will stay open";
 
-        CaptureStatus.Text = "Tray unavailable. MindTray is open in window mode.";
-        OpenFromTray();
+        screenSnip = new ScreenSnip(
+            this,
+            message => CaptureStatus.Text = message,
+            AddSnipThoughtAsync);
+        if (screenSnip.Register())
+            CaptureStatus.Text = "Screen capture ready · Ctrl+Alt+Shift+S";
+
+        if (!trayReady)
+            OpenFromTray();
     }
 
     internal void OpenFromTray()
@@ -84,6 +97,71 @@ public sealed partial class MainWindow : Window
         ThoughtBox.Focus(FocusState.Programmatic);
     }
 
+    private async void ScreenSnip_Click(object sender, RoutedEventArgs args)
+    {
+        if (screenSnip is null)
+        {
+            CaptureStatus.Text = "Screen capture is not available.";
+            return;
+        }
+
+        await screenSnip.CaptureAsync();
+    }
+
+    private Task AddSnipThoughtAsync(string imagePath)
+    {
+        quickCapture ??= new QuickCaptureWindow(SaveQuickIdea, SaveSnipThought);
+        return quickCapture.ShowSnipNearTray(
+            WinRT.Interop.WindowNative.GetWindowHandle(this),
+            Root.RequestedTheme,
+            imagePath);
+    }
+
+    private void SaveSnipThought(string imagePath, string note)
+    {
+        string? clearError = null;
+        try
+        {
+            ClearExistingIdeas();
+        }
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException)
+        {
+            clearError = error.Message;
+        }
+
+        var thought = new ThoughtThread(
+            string.IsNullOrWhiteSpace(note) ? "Screen capture" : note,
+            DateTimeOffset.Now,
+            imagePath);
+        thoughts.Insert(0, thought);
+        EmptyThoughts.Visibility = Visibility.Collapsed;
+        ThoughtList.SelectedItem = thought;
+        ThoughtList.ScrollIntoView(thought);
+
+        CaptureStatus.Text = clearError is null
+            ? $"Screen thought added for this session · image saved to {imagePath}"
+            : $"Screen thought added, but some existing ideas couldn’t be cleared: {clearError}";
+    }
+
+    private void ClearExistingIdeas()
+    {
+        if (Directory.Exists(CaptureDirectory))
+        {
+            foreach (var path in Directory.EnumerateFiles(CaptureDirectory, "*.json"))
+                File.Delete(path);
+        }
+
+        ThoughtList.SelectedItem = null;
+        thoughts.Clear();
+        activeThread = null;
+        MessageList.ItemsSource = null;
+        ReplyBox.Text = string.Empty;
+        ThreadView.Visibility = Visibility.Collapsed;
+        NewThoughtView.Visibility = Visibility.Visible;
+        EmptyThoughts.Visibility = Visibility.Visible;
+    }
+
     private void ThoughtList_SelectionChanged(
         object sender, SelectionChangedEventArgs args)
     {
@@ -101,7 +179,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        SelectedThoughtText.Text = activeThread.Text;
+        EmptyThreadPrompt.Text = activeThread.IsImageThought
+            ? "Ready to reflect on this image?"
+            : "Ready to think this through?";
+        StartReflectionButton.Content = activeThread.IsImageThought
+            ? "Reflect on image"
+            : "Start reflection";
+        ReplyBox.PlaceholderText = activeThread.IsImageThought
+            ? "Write a reply about this image…"
+            : "Write a reply…";
         MessageList.ItemsSource = activeThread.Messages;
         ReplyBox.Text = activeThread.ReplyDraft;
         NewThoughtView.Visibility = Visibility.Collapsed;
@@ -160,8 +246,12 @@ public sealed partial class MainWindow : Window
 
     private void StartReflection_Click(object sender, RoutedEventArgs args)
     {
+        activeThread = ThoughtList.SelectedItem as ThoughtThread;
         if (activeThread is null)
+        {
+            CaptureStatus.Text = "Select a thought before starting a reflection.";
             return;
+        }
 
         activeThread.StartReflection();
         RefreshThread();
@@ -172,8 +262,12 @@ public sealed partial class MainWindow : Window
 
     private void SendReply()
     {
+        activeThread = ThoughtList.SelectedItem as ThoughtThread;
         if (activeThread is null)
+        {
+            CaptureStatus.Text = "Select a thought before sending a reply.";
             return;
+        }
 
         var text = ReplyBox.Text.Trim();
         if (text.Length == 0)
@@ -212,6 +306,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            screenSnip?.Dispose();
             tray?.Dispose();
         }
     }
@@ -219,6 +314,7 @@ public sealed partial class MainWindow : Window
     private void Quit()
     {
         quitting = true;
+        screenSnip?.Dispose();
         tray?.Dispose();
         Close();
         Application.Current.Exit();
@@ -237,33 +333,82 @@ public sealed class ThoughtThread
         "What would make you decide to come back to this later?"
     };
 
+    private static readonly string[] ImageFollowUps =
+    {
+        "What about that detail feels important to you?",
+        "How does this image connect to the note you added?",
+        "What would you like to explore or do next?",
+        "Would it help to add another detail while it’s fresh?"
+    };
+
     private int replyCount;
 
-    public ThoughtThread(string text, DateTimeOffset createdAt)
+    public ThoughtThread(
+        string text, DateTimeOffset createdAt, string? imagePath = null)
     {
         Text = text;
         TimeLabel = createdAt.ToLocalTime().ToString("d MMM · h:mm tt");
+        ImagePath = imagePath;
+
+        if (imagePath is not null)
+        {
+            var preview = new BitmapImage { DecodePixelWidth = 640 };
+            preview.UriSource = new Uri(imagePath, UriKind.Absolute);
+            ImagePreview = preview;
+        }
     }
 
     public string Text { get; }
     public string TimeLabel { get; }
+    public string? ImagePath { get; }
+    public bool IsImageThought => ImagePath is not null;
+    public BitmapImage? ImagePreview { get; }
+    public Visibility ImageVisibility =>
+        ImagePreview is null ? Visibility.Collapsed : Visibility.Visible;
     public string ReplyDraft { get; set; } = string.Empty;
     public ObservableCollection<ThoughtMessage> Messages { get; } = new();
 
     public void StartReflection()
     {
-        if (Messages.Count == 0)
+        AddThoughtToConversation();
+        if (Messages.Count == 1)
+        {
             Messages.Add(new ThoughtMessage(
-                SampleAuthor, "What made this thought worth saving?"));
+                SampleAuthor,
+                IsImageThought
+                    ? "What detail in this image made it worth saving?"
+                    : "What made this thought worth saving?"));
+        }
     }
 
     public void AddReply(string text)
     {
+        StartReflection();
         Messages.Add(new ThoughtMessage("You", text));
+        var followUps = IsImageThought ? ImageFollowUps : FollowUps;
         Messages.Add(new ThoughtMessage(
-            SampleAuthor, FollowUps[replyCount % FollowUps.Length]));
+            SampleAuthor, followUps[replyCount % followUps.Length]));
         replyCount++;
+    }
+
+    private void AddThoughtToConversation()
+    {
+        if (Messages.Count > 0 && Messages[0].IsOriginalThought)
+            return;
+
+        Messages.Insert(0, new ThoughtMessage(
+            "You", Text, ImagePreview, IsOriginalThought: true));
     }
 }
 
-public sealed record ThoughtMessage(string Author, string Text);
+public sealed record ThoughtMessage(
+    string Author,
+    string Text,
+    BitmapImage? Image = null,
+    bool IsOriginalThought = false)
+{
+    public HorizontalAlignment MessageAlignment =>
+        Author == "You" ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+    public Visibility ImageVisibility =>
+        Image is null ? Visibility.Collapsed : Visibility.Visible;
+}
