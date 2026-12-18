@@ -53,7 +53,10 @@ mod tests {
     use super::*;
     use rusqlite::Connection;
     use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_TEST_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
 
     struct TestDirectory(PathBuf);
 
@@ -63,8 +66,9 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
+            let sequence = NEXT_TEST_DIRECTORY_ID.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
-                "mindtray-gateway-{}-{timestamp}",
+                "mindtray-gateway-{}-{timestamp}-{sequence}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).unwrap();

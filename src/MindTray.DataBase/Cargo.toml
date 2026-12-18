@@ -12,7 +12,26 @@ path = "lib.rs"
 name = "db_operations"
 path = "scripts/db_generate_truncate.rs"
 
+[[test]]
+name = "gateway_test"
+path = "../../tests/database/gateway_test.rs"
+
+[[test]]
+name = "crud_thoughts"
+path = "../../tests/database/crud_thoughts.rs"
+
+[[test]]
+name = "crud_profile"
+path = "../../tests/database/crud_profile.rs"
+
+[[test]]
+name = "crud_profile_settings"
+path = "../../tests/database/crud_profile_settings.rs"
+
 [dependencies]
+log = "0.4"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [workspace]
